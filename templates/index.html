@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Dart Counter 🎯</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .player-card.active {
+            border-color: #4f46e5;
+            background-color: #eef2ff;
+            transform: scale(1.02);
+        }
+        .checkout-badge {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .history-item:nth-child(even) {
+            background-color: #f9fafb;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8 font-sans">
+
+<div class="max-w-5xl mx-auto">
+    <header class="text-center mb-8">
+        <h1 class="text-4xl font-extrabold text-gray-900 mb-2">Voice Dart Counter 🎯</h1>
+        <p class="text-gray-600">Dart-Zähler mit Sprachsteuerung & Statistiken</p>
+    </header>
+
+    <!-- Setup Screen -->
+    <div id="setupScreen" class="bg-white p-6 rounded-2xl shadow-xl mb-8 max-w-xl mx-auto">
+        <h2 class="text-2xl font-bold mb-6 text-center">Spiel-Setup</h2>
+        
+        <div class="space-y-6">
+            <!-- Game Mode -->
+            <div>
+                <label class="block text-sm font-bold text-gray-700 mb-2">Spielmodus</label>
+                <div class="flex gap-4">
+                    <label class="flex-1 flex items-center justify-center gap-2 p-3 border-2 rounded-xl cursor-pointer hover:bg-gray-50 has-[:checked]:border-indigo-600 has-[:checked]:bg-indigo-50">
+                        <input type="radio" name="startScore" value="501" checked class="hidden">
+                        <span class="font-bold text-lg">501</span>
+                    </label>
+                    <label class="flex-1 flex items-center justify-center gap-2 p-3 border-2 rounded-xl cursor-pointer hover:bg-gray-50 has-[:checked]:border-indigo-600 has-[:checked]:bg-indigo-50">
+                        <input type="radio" name="startScore" value="301" class="hidden">
+                        <span class="font-bold text-lg">301</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Player Count & Names -->
+            <div>
+                <label class="block text-sm font-bold text-gray-700 mb-2">Spieler</label>
+                <input type="number" id="playerCount" value="2" min="1" max="8" onchange="updatePlayerInputs()" class="w-full px-4 py-2 border rounded-lg mb-4 focus:ring-indigo-500 focus:border-indigo-500">
+                <div id="playerNameInputs" class="grid grid-cols-1 gap-3">
+                    <!-- Player name inputs injected here -->
+                </div>
+            </div>
+
+            <!-- Options -->
+            <div class="flex items-center gap-2 bg-gray-50 p-3 rounded-lg">
+                <input type="checkbox" id="showHistoryOption" checked class="w-5 h-5 text-indigo-600 rounded">
+                <label for="showHistoryOption" class="text-sm font-medium text-gray-700 cursor-pointer">Wurf-Historie anzeigen</label>
+            </div>
+
+            <button onclick="startGame()" class="w-full bg-indigo-600 text-white font-bold py-4 rounded-xl hover:bg-indigo-700 transition shadow-lg text-lg">
+                🎯 Spiel starten
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Screen -->
+    <div id="gameScreen" class="hidden">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8" id="playerList">
+            <!-- Player cards will be injected here -->
+        </div>
+
+        <div class="bg-white p-6 rounded-2xl shadow-xl text-center max-w-2xl mx-auto border border-gray-100">
+            <div id="voiceStatus" class="text-sm font-medium text-gray-500 mb-4 italic">Bereit für Spracheingabe...</div>
+            <button id="micBtn" onclick="toggleListening()" class="group relative flex items-center justify-center w-24 h-24 mx-auto bg-indigo-600 rounded-full hover:bg-indigo-700 transition shadow-lg">
+                <svg id="micIcon" class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-20a3 3 0 013 3v8a3 3 0 01-3 3 3 3 0 01-3-3V3a3 3 0 013-3z"></path>
+                </svg>
+                <span id="micPulse" class="absolute inset-0 rounded-full bg-indigo-400 animate-ping opacity-0 group-hover:opacity-20"></span>
+            </button>
+            <p class="mt-4 text-gray-700 font-medium">Aktueller Spieler: <span id="activePlayerName" class="text-indigo-600 font-bold">-</span></p>
+            <div id="lastInput" class="mt-2 text-2xl font-bold text-green-600 h-8"></div>
+        </div>
+
+        <button onclick="resetGame()" class="mt-12 text-sm text-gray-400 hover:text-red-500 underline mx-auto block transition">Spiel abbrechen / Neues Spiel</button>
+    </div>
+</div>
+
+<script>
+    let players = [];
+    let activePlayerIndex = 0;
+    let recognition;
+    let isListening = false; // User intent (should we be listening?)
+    let isStarted = false;   // Recognition engine status
+    let startScore = 501;
+    let showHistory = true;
+
+    const checkoutTable = {
+        170: "T20 T20 Bull", 167: "T20 T19 Bull", 164: "T20 T18 Bull", 161: "T20 T17 Bull", 160: "T20 T20 D20",
+        158: "T20 T20 D19", 157: "T20 T19 D20", 156: "T20 T20 D18", 155: "T20 T19 D19", 154: "T20 T18 D20",
+        153: "T20 T19 D18", 152: "T20 T20 D16", 151: "T20 T17 D20", 150: "T20 T18 D18", 149: "T20 T19 D16",
+        148: "T20 T16 D20", 147: "T19 T16 D20", 146: "T20 T18 D16", 145: "T20 T15 D20", 144: "T20 T20 D12",
+        143: "T20 T17 D16", 142: "T20 T14 D20", 141: "T20 T15 D18", 140: "T20 T16 D16", 139: "T19 T14 D20",
+        138: "T20 T18 D12", 137: "T19 T16 D16", 136: "T20 T20 D8", 135: "T20 T13 D18", 134: "T20 T14 D16",
+        133: "T20 T19 D8", 132: "T20 T16 D12", 131: "T20 T13 D16", 130: "T20 T18 D8", 129: "T19 T16 D12",
+        128: "T18 T14 D16", 127: "T19 T18 D8", 126: "T19 T19 D6", 125: "25 T20 D20", 124: "T20 D16 D16",
+        123: "T19 T16 D9", 122: "T18 T20 D4", 121: "T17 T10 D20", 120: "T20 20 D20", 119: "T19 T10 D16",
+        118: "T20 18 D20", 117: "T20 17 D20", 116: "T20 16 D20", 115: "T20 15 D20", 114: "T20 14 D20",
+        113: "T19 16 D20", 112: "T20 12 D20", 111: "T20 11 D20", 110: "T20 10 D20", 109: "T19 12 D20",
+        108: "T20 16 D16", 107: "T19 10 D20", 106: "T20 10 D18", 105: "T19 16 D16", 104: "T18 10 D20",
+        103: "T19 10 D16", 102: "T20 10 D16", 101: "T17 10 D20", 100: "T20 D20", 99: "T19 D21",
+        98: "T20 D19", 97: "T19 D20", 96: "T20 D18", 95: "T19 D19", 94: "T18 D20", 93: "T19 D18",
+        92: "T20 D16", 91: "T17 D20", 90: "T18 D18", 89: "T19 D16", 88: "T16 D20", 87: "T17 D18",
+        86: "T18 D16", 85: "T15 D20", 84: "T16 D18", 83: "T17 D16", 82: "T14 D20", 81: "T15 D18",
+        80: "T20 D10", 79: "T13 D20", 78: "T18 D12", 77: "T19 D10", 76: "T20 D8", 75: "T17 D12",
+        74: "T14 D16", 73: "T19 D8", 72: "T16 D12", 71: "T13 D16", 70: "T10 D20", 69: "T15 D12",
+        68: "T16 D10", 67: "T17 D8", 66: "T10 D18", 65: "T11 D16", 64: "D16 D16", 63: "T13 D12",
+        62: "T10 D16", 61: "T15 D8", 60: "20 D20", 59: "19 D20", 58: "18 D20", 57: "17 D20",
+        56: "16 D20", 55: "15 D20", 54: "14 D20", 53: "13 D20", 52: "12 D20", 51: "11 D20",
+        50: "10 D20", 49: "9 D20", 48: "16 D16", 47: "7 D20", 46: "6 D20", 45: "13 D16",
+        44: "12 D16", 43: "11 D16", 42: "10 D16", 41: "9 D16", 40: "D20", 38: "D19",
+        36: "D18", 34: "D17", 32: "D16", 30: "D15", 28: "D14", 26: "D13", 24: "D12",
+        22: "D11", 20: "D10", 18: "D9", 16: "D8", 14: "D7", 12: "D6", 10: "D5",
+        8: "D4", 6: "D3", 4: "D2", 2: "D1"
+    };
+
+    function updatePlayerInputs() {
+        const count = parseInt(document.getElementById('playerCount').value);
+        const container = document.getElementById('playerNameInputs');
+        container.innerHTML = '';
+        
+        for (let i = 1; i <= count; i++) {
+            let defaultName = `Spieler ${i}`;
+            if (count === 2) {
+                if (i === 1) defaultName = "Owen";
+                if (i === 2) defaultName = "Julian";
+            }
+            
+            const div = document.createElement('div');
+            div.innerHTML = `
+                <input type="text" id="playerName${i}" value="${defaultName}" placeholder="Name Spieler ${i}" 
+                class="w-full px-4 py-2 border rounded-lg focus:ring-indigo-400 focus:outline-none">
+            `;
+            container.appendChild(div);
+        }
+    }
+
+    updatePlayerInputs();
+
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        recognition = new SpeechRecognition();
+        recognition.lang = 'de-DE';
+        recognition.continuous = false;
+        recognition.interimResults = false;
+
+        recognition.onstart = () => {
+            isStarted = true;
+            console.log("Spracherkennung gestartet");
+        };
+
+        recognition.onresult = (event) => {
+            const transcript = event.results[0][0].transcript;
+            processInput(transcript);
+        };
+
+        recognition.onend = () => {
+            isStarted = false;
+            console.log("Spracherkennung beendet");
+            // Auto-restart only if user intent is still 'isListening'
+            if (isListening) {
+                try {
+                    recognition.start();
+                } catch (e) {
+                    console.error("Restart Fehler:", e);
+                }
+            }
+        };
+
+        recognition.onerror = (event) => {
+            console.error("Spracherkennungsfehler:", event.error);
+            if (event.error === 'not-allowed') {
+                alert("Mikrofon-Zugriff wurde verweigert. Bitte in den Browsereinstellungen erlauben.");
+                isListening = false;
+                updateMicUI();
+            }
+        };
+    } else {
+        alert("Browser unterstützt keine Spracherkennung.");
+    }
+
+    function toggleListening() {
+        if (isListening) {
+            isListening = false;
+            recognition.stop();
+        } else {
+            isListening = true;
+            if (!isStarted) {
+                try {
+                    recognition.start();
+                } catch (e) {
+                    console.error("Start Fehler:", e);
+                }
+            }
+        }
+        updateMicUI();
+    }
+
+    function updateMicUI() {
+        const btn = document.getElementById('micBtn');
+        const pulse = document.getElementById('micPulse');
+        const status = document.getElementById('voiceStatus');
+        
+        if (isListening) {
+            btn.classList.replace('bg-indigo-600', 'bg-red-600');
+            pulse.classList.remove('opacity-0');
+            status.textContent = "Ich höre zu...";
+        } else {
+            btn.classList.replace('bg-red-600', 'bg-indigo-600');
+            pulse.classList.add('opacity-0');
+            status.textContent = "Pausiert.";
+        }
+    }
+
+    function startGame() {
+        const count = parseInt(document.getElementById('playerCount').value);
+        startScore = parseInt(document.querySelector('input[name="startScore"]:checked').value);
+        showHistory = document.getElementById('showHistoryOption').checked;
+        
+        players = [];
+        for (let i = 1; i <= count; i++) {
+            const name = document.getElementById(`playerName${i}`).value || `Spieler ${i}`;
+            players.push({
+                id: i,
+                name: name,
+                score: startScore,
+                history: [],
+                highscore: 0
+            });
+        }
+
+        activePlayerIndex = 0;
+        renderPlayers();
+        updateActiveUI();
+        
+        document.getElementById('setupScreen').classList.add('hidden');
+        document.getElementById('gameScreen').classList.remove('hidden');
+    }
+
+    function renderPlayers() {
+        const container = document.getElementById('playerList');
+        container.innerHTML = '';
+        players.forEach((p, idx) => {
+            const avg = p.history.length > 0 ? ( (startScore - p.score) / p.history.length).toFixed(1) : "0.0";
+            const checkout = checkoutTable[p.score] || null;
+            
+            const card = document.createElement('div');
+            card.className = `player-card bg-white p-5 rounded-2xl shadow-md border-4 border-transparent transition-all flex flex-col ${idx === activePlayerIndex ? 'active' : ''}`;
+            
+            let historyHtml = '';
+            if (showHistory && p.history.length > 0) {
+                const recentHistory = [...p.history].reverse().slice(0, 5);
+                historyHtml = `
+                    <div class="mt-4 pt-3 border-t border-gray-100">
+                        <div class="text-[10px] text-gray-400 font-bold uppercase mb-2 tracking-wider">Letzte Würfe</div>
+                        <div class="flex flex-wrap gap-2 justify-center">
+                            ${recentHistory.map(h => `<span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs font-bold">${h}</span>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            card.innerHTML = `
+                <div class="flex justify-between items-center mb-1">
+                    <h3 class="font-bold text-lg truncate w-2/3">${p.name}</h3>
+                    <div class="text-[10px] bg-indigo-50 px-2 py-1 rounded text-indigo-600 font-black">AVG: ${avg}</div>
+                </div>
+                
+                <div class="text-6xl font-black text-center my-3 ${p.score <= 50 ? 'text-red-600' : 'text-gray-800'}">
+                    ${p.score}
+                </div>
+
+                <div class="flex justify-between text-[10px] text-gray-400 font-bold px-1 mb-3">
+                    <span>BEST: ${p.highscore}</span>
+                    <span>WÜRFE: ${p.history.length}</span>
+                </div>
+
+                ${checkout ? `
+                    <div class="mt-auto pt-3 border-t border-gray-50">
+                        <div class="checkout-badge text-white text-center py-2 rounded-lg font-bold text-sm shadow-sm">
+                            ${checkout}
+                        </div>
+                    </div>
+                ` : ''}
+
+                ${historyHtml}
+            `;
+            container.appendChild(card);
+        });
+    }
+
+    function updateActiveUI() {
+        document.getElementById('activePlayerName').textContent = players[activePlayerIndex].name;
+        renderPlayers();
+    }
+
+    function processInput(text) {
+        const textNumbers = {
+            'null': 0, 'eins': 1, 'zwei': 2, 'drei': 3, 'vier': 4, 'fünf': 5, 'sechs': 6, 'sieben': 7, 'acht': 8, 'neun': 9, 'zehn': 10,
+            'elf': 11, 'zwölf': 12, 'dreizehn': 13, 'vierzehn': 14, 'fünfzehn': 15, 'sechzehn': 16, 'siebzehn': 17, 'achtzehn': 18, 'neunzehn': 19, 'zwanzig': 20,
+            'dreißig': 30, 'vierzig': 40, 'fünfzig': 50, 'sechzig': 60, 'siebzig': 70, 'achtzig': 80, 'neunzig': 90, 'hundert': 100, 'hundertachtzig': 180
+        };
+        let points = NaN;
+        const matches = text.match(/\d+/);
+        if (matches) { points = parseInt(matches[0]); }
+        else {
+            const lowerText = text.toLowerCase().trim();
+            if (textNumbers[lowerText] !== undefined) points = textNumbers[lowerText];
+        }
+
+        if (!isNaN(points) && points >= 0 && points <= 180) applyScore(points);
+        else document.getElementById('voiceStatus').textContent = `Konnte '${text}' nicht erkennen.`;
+    }
+
+    function applyScore(points) {
+        const player = players[activePlayerIndex];
+        const lastInputDiv = document.getElementById('lastInput');
+        if (player.score - points < 0 || player.score - points === 1) {
+            lastInputDiv.textContent = `Bust! (${points})`;
+            lastInputDiv.className = "mt-2 text-2xl font-bold text-red-500 h-8";
+        } else {
+            player.score -= points;
+            player.history.push(points);
+            if (points > player.highscore) player.highscore = points;
+            lastInputDiv.textContent = `+ ${points}`;
+            lastInputDiv.className = "mt-2 text-2xl font-bold text-green-600 h-8";
+            if (player.score === 0) {
+                alert(`Glückwunsch! ${player.name} hat gewonnen!`);
+                resetGame();
+                return;
+            }
+        }
+        activePlayerIndex = (activePlayerIndex + 1) % players.length;
+        updateActiveUI();
+        setTimeout(() => { lastInputDiv.textContent = ""; }, 2000);
+    }
+
+    function resetGame() {
+        isListening = false;
+        recognition.stop();
+        updateMicUI();
+        document.getElementById('setupScreen').classList.remove('hidden');
+        document.getElementById('gameScreen').classList.add('hidden');
+        document.getElementById('lastInput').textContent = "";
+    }
+</script>
+</body>
+</html>
