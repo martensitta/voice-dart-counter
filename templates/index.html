@@ -76,12 +76,24 @@
 
         <div class="bg-white p-6 rounded-2xl shadow-xl text-center max-w-2xl mx-auto border border-gray-100">
             <div id="voiceStatus" class="text-sm font-medium text-gray-500 mb-4 italic">Bereit für Spracheingabe...</div>
-            <button id="micBtn" onclick="toggleListening()" class="group relative flex items-center justify-center w-24 h-24 mx-auto bg-indigo-600 rounded-full hover:bg-indigo-700 transition shadow-lg">
-                <svg id="micIcon" class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-20a3 3 0 013 3v8a3 3 0 01-3 3 3 3 0 01-3-3V3a3 3 0 013-3z"></path>
-                </svg>
-                <span id="micPulse" class="absolute inset-0 rounded-full bg-indigo-400 animate-ping opacity-0 group-hover:opacity-20"></span>
-            </button>
+            
+            <div class="flex items-center justify-center gap-6">
+                <button id="undoBtn" onclick="undo()" class="flex items-center justify-center w-14 h-14 bg-gray-100 text-gray-500 rounded-full hover:bg-gray-200 transition shadow-md disabled:opacity-30" title="Rückgängig (max 10)">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path>
+                    </svg>
+                </button>
+
+                <button id="micBtn" onclick="toggleListening()" class="group relative flex items-center justify-center w-24 h-24 bg-indigo-600 rounded-full hover:bg-indigo-700 transition shadow-lg">
+                    <svg id="micIcon" class="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-20a3 3 0 013 3v8a3 3 0 01-3 3 3 3 0 01-3-3V3a3 3 0 013-3z"></path>
+                    </svg>
+                    <span id="micPulse" class="absolute inset-0 rounded-full bg-indigo-400 animate-ping opacity-0 group-hover:opacity-20"></span>
+                </button>
+
+                <div class="w-14"></div> <!-- Spacer -->
+            </div>
+
             <p class="mt-4 text-gray-700 font-medium">Aktueller Spieler: <span id="activePlayerName" class="text-indigo-600 font-bold">-</span></p>
             <div id="lastInput" class="mt-2 text-2xl font-bold text-green-600 h-8"></div>
         </div>
@@ -98,6 +110,7 @@
     let isStarted = false;   // Recognition engine status
     let startScore = 501;
     let showHistory = true;
+    let undoStack = [];
 
     const checkoutTable = {
         170: "T20 T20 Bull", 167: "T20 T19 Bull", 164: "T20 T18 Bull", 161: "T20 T17 Bull", 160: "T20 T20 D20",
@@ -232,6 +245,7 @@
         showHistory = document.getElementById('showHistoryOption').checked;
         
         players = [];
+        undoStack = [];
         for (let i = 1; i <= count; i++) {
             const name = document.getElementById(`playerName${i}`).value || `Spieler ${i}`;
             players.push({
@@ -244,11 +258,39 @@
         }
 
         activePlayerIndex = 0;
+        updateUndoButton();
         renderPlayers();
         updateActiveUI();
         
         document.getElementById('setupScreen').classList.add('hidden');
         document.getElementById('gameScreen').classList.remove('hidden');
+    }
+
+    function saveState() {
+        undoStack.push({
+            players: JSON.parse(JSON.stringify(players)),
+            activePlayerIndex: activePlayerIndex
+        });
+        if (undoStack.length > 10) undoStack.shift();
+        updateUndoButton();
+    }
+
+    function undo() {
+        if (undoStack.length === 0) return;
+        const state = undoStack.pop();
+        players = state.players;
+        activePlayerIndex = state.activePlayerIndex;
+        updateActiveUI();
+        updateUndoButton();
+        
+        const lastInputDiv = document.getElementById('lastInput');
+        lastInputDiv.textContent = "Rückgängig gemacht";
+        lastInputDiv.className = "mt-2 text-2xl font-bold text-orange-500 h-8";
+        setTimeout(() => { if (lastInputDiv.textContent === "Rückgängig gemacht") lastInputDiv.textContent = ""; }, 2000);
+    }
+
+    function updateUndoButton() {
+        document.getElementById('undoBtn').disabled = undoStack.length === 0;
     }
 
     function renderPlayers() {
@@ -327,6 +369,7 @@
     }
 
     function applyScore(points) {
+        saveState();
         const player = players[activePlayerIndex];
         const lastInputDiv = document.getElementById('lastInput');
         if (player.score - points < 0 || player.score - points === 1) {
@@ -346,10 +389,12 @@
         }
         activePlayerIndex = (activePlayerIndex + 1) % players.length;
         updateActiveUI();
-        setTimeout(() => { lastInputDiv.textContent = ""; }, 2000);
+        setTimeout(() => { if (lastInputDiv.textContent.includes(points)) lastInputDiv.textContent = ""; }, 2000);
     }
 
     function resetGame() {
+        undoStack = [];
+        updateUndoButton();
         isListening = false;
         recognition.stop();
         updateMicUI();
